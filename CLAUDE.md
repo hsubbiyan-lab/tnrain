@@ -65,7 +65,7 @@ Later: IMD API integration, KSDMA data, landslide screening for the Ghats, nowca
 - No secrets in the repo. Config via env vars.
 
 ## Open questions for Hem
-- Project name and GitHub repo (suggest `tnrain`, public).
+- Project name: decided, `tnrain` (display name "TN Rain"). The GitHub repo is being renamed from `new-project` to `tnrain`. Public vs private still open.
 - Hosting: India-region VM vs US, decided after the probe results.
 - Non-commercial only? Open-Meteo's free tier and some data terms depend on that.
 - Language: English first, Tamil later?
