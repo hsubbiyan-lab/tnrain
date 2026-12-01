@@ -1,0 +1,19 @@
+[Unit]
+Description=TN Rain data server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=tnrain
+Group=tnrain
+WorkingDirectory=/opt/tnrain
+ExecStart=/opt/tnrain/.venv/bin/python3 /opt/tnrain/server.py
+Restart=on-failure
+RestartSec=10
+Environment=ARCHIVE_DIR=/opt/tnrain/archive
+Environment=PORT=8787
+# Set after registering with NASA EarthData:
+# EnvironmentFile=/etc/tnrain/secrets.env
+
+[Install]
+WantedBy=multi-user.target

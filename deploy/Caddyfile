@@ -1,0 +1,15 @@
+api.tnrain.in {
+    reverse_proxy localhost:8787
+
+    header {
+        Access-Control-Allow-Origin "*"
+        Access-Control-Allow-Methods "GET, OPTIONS"
+    }
+
+    # Cache immutable hourly frames a long time; manifests/status briefly.
+    @immutable path /api/rain/* /api/forecast/*
+    header @immutable Cache-Control "public, max-age=3600, immutable"
+
+    @status path /api/status /api/gauges /api/rivers
+    header @status Cache-Control "public, max-age=30"
+}

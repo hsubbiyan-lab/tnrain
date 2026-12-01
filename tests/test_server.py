@@ -1,0 +1,233 @@
+"""Tests for server.py — grid math, packing, HTTP handler."""
+
+from __future__ import annotations
+
+import base64
+import gzip
+import json
+import sys
+import threading
+import unittest
+import urllib.request
+from http.server import HTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+import server
+
+
+class TestGrid(unittest.TestCase):
+    def test_grid_dimensions(self):
+        assert server.NLAT > 0
+        assert server.NLON > 0
+        assert len(server.LATS) == server.NLAT
+        assert len(server.LONS) == server.NLON
+
+    def test_bbox(self):
+        assert server.LATS[0] >= server.LAT_MIN - 0.01
+        assert server.LATS[-1] <= server.LAT_MAX + 0.01
+        assert server.LONS[0] >= server.LON_MIN - 0.01
+        assert server.LONS[-1] <= server.LON_MAX + server.GRID_RES
+
+    def test_grid_resolution(self):
+        if server.NLAT > 1:
+            diffs = [abs(server.LATS[i+1] - server.LATS[i]) for i in range(server.NLAT-1)]
+            assert all(abs(d - server.GRID_RES) < 0.001 for d in diffs), diffs
+
+
+class TestPackGrid(unittest.TestCase):
+    def test_pack_roundtrip(self):
+        arr = np.array([[1.5, 2.0], [0.0, 10.3]], dtype=np.float32)
+        packed = server._pack_grid(arr)
+        raw = base64.b64decode(packed)
+        result = np.frombuffer(raw, dtype="<f4").reshape(arr.shape)
+        np.testing.assert_allclose(result, arr, rtol=1e-5)
+
+    def test_pack_zeros(self):
+        arr = np.zeros((3, 4), dtype=np.float32)
+        packed = server._pack_grid(arr)
+        raw = base64.b64decode(packed)
+        result = np.frombuffer(raw, dtype="<f4")
+        assert (result == 0).all()
+
+
+class TestNormaliseCfm(unittest.TestCase):
+    def test_valid_stations(self):
+        raw = [
+            {"id": "S1", "name": "Adyar", "lat": 13.00, "lon": 80.25, "rain": 5.2, "period": "1h", "ts": 1700000000},
+            {"station_id": "S2", "station_name": "T.Nagar", "latitude": 13.07, "longitude": 80.27, "rainfall": 0.0},
+        ]
+        result = server._normalise_cfm(raw)
+        assert len(result) == 2
+        assert result[0]["name"] == "Adyar"
+        assert result[0]["rain_mm"] == 5.2
+        assert result[1]["rain_mm"] == 0.0
+
+    def test_missing_coords_filtered(self):
+        raw = [{"id": "X", "name": "Bad", "lat": 0, "lon": 0, "rain": 1.0}]
+        result = server._normalise_cfm(raw)
+        assert result == []
+
+    def test_malformed_ignored(self):
+        raw = [{"name": "No coords"}, None, {}]
+        result = server._normalise_cfm([r for r in raw if r])
+        assert result == []
+
+
+class TestNormaliseCwc(unittest.TestCase):
+    def test_in_bbox(self):
+        raw = [{
+            "id": "R1", "name": "Mettur", "river": "Cauvery",
+            "lat": 11.78, "lon": 77.80,
+            "level": 65.5, "wl_warning": 60.0, "wl_danger": 70.0,
+            "timestamp": 1700000000,
+        }]
+        result = server._normalise_cwc(raw)
+        assert len(result) == 1
+        assert result[0]["river"] == "Cauvery"
+        assert result[0]["level_m"] == 65.5
+
+    def test_outside_bbox_excluded(self):
+        raw = [{
+            "id": "R2", "name": "Faraway",
+            "lat": 20.0, "lon": 70.0,  # outside TN bbox
+            "level": 10.0,
+        }]
+        result = server._normalise_cwc(raw)
+        assert result == []
+
+
+class TestStatusResponse(unittest.TestCase):
+    def test_status_json(self):
+        body = server._status_response()
+        data = json.loads(body)
+        assert "ts" in data
+        assert "feeds" in data
+        feeds = data["feeds"]
+        for key in ("rain", "forecast", "gauges", "rivers", "rainviewer"):
+            assert key in feeds
+            assert "ok" in feeds[key]
+            assert "age_s" in feeds[key]
+
+
+class TestHTTPHandler(unittest.TestCase):
+    """Spin up the server on a random port and hit a few endpoints."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = HTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.port = cls.httpd.server_address[1]
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+
+    def _get(self, path: str) -> tuple[int, bytes, dict]:
+        url = f"http://127.0.0.1:{self.port}{path}"
+        req = urllib.request.Request(url)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, r.read(), dict(r.headers)
+        except urllib.error.HTTPError as e:
+            return e.code, b"", {}
+
+    def test_status_ok(self):
+        code, body, _ = self._get("/api/status")
+        assert code == 200
+        data = json.loads(body)
+        assert "feeds" in data
+
+    def test_rain_not_ready(self):
+        code, body, headers = self._get("/api/rain")
+        assert code == 200
+        # May be gzipped
+        if headers.get("Content-Encoding") == "gzip":
+            body = gzip.decompress(body)
+        data = json.loads(body)
+        # Either has data or has an error message
+        assert "data" in data or "error" in data
+
+    def test_gauges_ok(self):
+        code, body, headers = self._get("/api/gauges")
+        assert code == 200
+        if headers.get("Content-Encoding") == "gzip":
+            body = gzip.decompress(body)
+        data = json.loads(body)
+        assert "stations" in data
+
+    def test_rivers_ok(self):
+        code, body, headers = self._get("/api/rivers")
+        assert code == 200
+        if headers.get("Content-Encoding") == "gzip":
+            body = gzip.decompress(body)
+        data = json.loads(body)
+        assert "stations" in data
+
+    def test_404(self):
+        code, _, _ = self._get("/api/doesnotexist")
+        assert code == 404
+
+    def test_cors_headers(self):
+        code, _, headers = self._get("/api/status")
+        assert "Access-Control-Allow-Origin" in headers
+        assert headers["Access-Control-Allow-Origin"] == "*"
+
+
+class TestOpenMeteoFetch(unittest.TestCase):
+    """Mock Open-Meteo to verify grid assembly logic."""
+
+    def _make_om_response(self, lats, lons, nhours=24):
+        """Generate fake multi-location Open-Meteo response."""
+        times = list(range(1700000000, 1700000000 + nhours * 3600, 3600))
+        return [
+            {
+                "latitude": lat, "longitude": lon,
+                "hourly": {
+                    "time": times,
+                    "precipitation": [float(i % 10) * 0.5 for i in range(nhours)],
+                },
+            }
+            for lat, lon in zip(lats, lons, strict=True)
+        ]
+
+    @patch("server._get_json")
+    def test_grid_assembly(self, mock_get):
+        # Patch _get_json to return our fake response for every call
+        # Build a minimal 2×2 grid override
+        orig_lats = server.LATS
+        orig_lons = server.LONS
+        orig_nlat = server.NLAT
+        orig_nlon = server.NLON
+
+        try:
+            # Temporarily shrink grid for speed
+            server.LATS = [8.0, 8.25]
+            server.LONS = [75.5, 75.75]
+            server.NLAT = 2
+            server.NLON = 2
+
+            coords = [(lat, lon) for lat in server.LATS for lon in server.LONS]
+            mock_get.return_value = self._make_om_response(
+                [c[0] for c in coords], [c[1] for c in coords]
+            )
+
+            result = server._fetch_openmeteo_grid(past_days=0, forecast_days=1)
+
+            assert len(result["hours"]) == 24
+            assert result["data"].shape == (24, 2, 2)
+            assert (result["data"] >= 0).all()
+        finally:
+            server.LATS = orig_lats
+            server.LONS = orig_lons
+            server.NLAT = orig_nlat
+            server.NLON = orig_nlon
+
+
+if __name__ == "__main__":
+    unittest.main()

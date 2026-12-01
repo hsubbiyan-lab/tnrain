@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TN Rain — Live Rain &amp; Flood Map</title>
+  <meta name="description" content="Live rain and flood map for Tamil Nadu, Western Ghats and Palakkad. Precipitation, gauges, river levels, and forecasts.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="map"></div>
+
+<!-- Brand bar -->
+<div id="brand">
+  <span class="logo">🌧</span>
+  <div>
+    <h1>TN Rain</h1>
+    <div class="sub">Tamil Nadu &amp; Western Ghats</div>
+  </div>
+  <span id="status-dot" title="Feed status"></span>
+</div>
+
+<!-- Top-right controls -->
+<div id="controls">
+  <button class="ctrl-btn" id="btn-panel" title="Sources &amp; layers (P)">≡</button>
+  <button class="ctrl-btn" id="btn-units" title="Toggle units (U)">mm</button>
+  <button class="ctrl-btn" id="btn-theme" title="Toggle theme (D)">◑</button>
+</div>
+
+<!-- Side panel -->
+<div id="panel">
+  <div class="tabs">
+    <div class="tab active" data-tab="layers">Layers</div>
+    <div class="tab" data-tab="gauges">Gauges</div>
+    <div class="tab" data-tab="rivers">Rivers</div>
+    <div class="tab" data-tab="sources">Sources</div>
+  </div>
+
+  <!-- Layers tab -->
+  <div class="tab-pane active" id="tab-layers">
+    <div class="tile-grid" id="stat-tiles">
+      <div class="tile">
+        <div class="label">Last hour</div>
+        <div class="value" id="tile-last1h">—</div>
+        <div class="unit">mm avg</div>
+        <div class="bar" id="bar-last1h"></div>
+      </div>
+      <div class="tile">
+        <div class="label">Last 24 h</div>
+        <div class="value" id="tile-last24h">—</div>
+        <div class="unit">mm avg</div>
+        <div class="bar" id="bar-last24h"></div>
+      </div>
+      <div class="tile">
+        <div class="label">Peak gauge</div>
+        <div class="value" id="tile-peak">—</div>
+        <div class="unit" id="tile-peak-label">mm/h</div>
+        <div class="bar" id="bar-peak"></div>
+      </div>
+      <div class="tile">
+        <div class="label">Rain gauges</div>
+        <div class="value" id="tile-gauges">—</div>
+        <div class="unit">stations live</div>
+        <div class="bar" id="bar-gauges"></div>
+      </div>
+    </div>
+
+    <div class="layer-row">
+      <div>
+        <div class="lname">Rain field</div>
+        <div class="lsub">Open-Meteo satellite+model, 0.25°</div>
+      </div>
+      <label class="toggle"><input type="checkbox" id="tog-rain" checked><span class="slider"></span></label>
+    </div>
+    <div class="layer-row">
+      <div>
+        <div class="lname">Forecast <span class="forecast-badge">MODEL</span></div>
+        <div class="lsub">Open-Meteo IFS, hourly, +48 h</div>
+      </div>
+      <label class="toggle"><input type="checkbox" id="tog-forecast" checked><span class="slider"></span></label>
+    </div>
+    <div class="layer-row">
+      <div>
+        <div class="lname">Radar overlay</div>
+        <div class="lsub">RainViewer (picture tiles, ~5 min)</div>
+      </div>
+      <label class="toggle"><input type="checkbox" id="tog-rainviewer"><span class="slider"></span></label>
+    </div>
+    <div class="layer-row">
+      <div>
+        <div class="lname">Rain gauges</div>
+        <div class="lsub">Chennai Flood Monitor ARG/AWS</div>
+      </div>
+      <label class="toggle"><input type="checkbox" id="tog-gauges" checked><span class="slider"></span></label>
+    </div>
+    <div class="layer-row">
+      <div>
+        <div class="lname">River levels</div>
+        <div class="lsub">CWC flood forecasting stations</div>
+      </div>
+      <label class="toggle"><input type="checkbox" id="tog-rivers" checked><span class="slider"></span></label>
+    </div>
+  </div>
+
+  <!-- Gauges tab -->
+  <div class="tab-pane" id="tab-gauges">
+    <div id="gauge-list">
+      <div style="color:var(--text-2); font-size:12px; padding:12px 0">Loading gauge data…</div>
+    </div>
+  </div>
+
+  <!-- Rivers tab -->
+  <div class="tab-pane" id="tab-rivers">
+    <div id="river-list">
+      <div style="color:var(--text-2); font-size:12px; padding:12px 0">Loading river data…</div>
+    </div>
+  </div>
+
+  <!-- Sources tab -->
+  <div class="tab-pane" id="tab-sources">
+    <div id="src-list"></div>
+    <div class="attr">
+      Data from <a href="https://open-meteo.com">Open-Meteo</a> (forecast &amp; reanalysis),
+      <a href="https://rainviewer.com">RainViewer</a> (radar tiles),
+      <a href="https://chennaifloodmonitor.tn.gov.in">Chennai Flood Monitor</a> (rain gauges),
+      <a href="https://ffs.india-water.gov.in">CWC FFS</a> (river levels),
+      basemap from <a href="https://openfreemap.org">OpenFreeMap</a>
+      / <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.
+      Map engine: <a href="https://maplibre.org">MapLibre GL</a>.
+      Inspired by and portions derived from
+      <a href="https://github.com/pachterlab/larain">pachterlab/larain</a> (BSD-2-Clause, Lior Pachter et al.).
+      Source: <a href="https://github.com/hsubbiyan-lab/tnrain">github.com/hsubbiyan-lab/tnrain</a>.
+    </div>
+  </div>
+</div>
+
+<!-- Hover popup -->
+<div id="hover-popup">
+  <div class="popup-title" id="popup-title">Rain</div>
+  <div class="popup-val" id="popup-val">0.0 mm/h</div>
+  <div class="popup-sub" id="popup-sub"></div>
+</div>
+
+<!-- Disclaimer -->
+<div id="disclaimer">⚠ Not for life-safety decisions — follow official IMD / state warnings</div>
+
+<!-- Bottom lever (time slider) -->
+<div id="lever">
+  <div class="lever-top">
+    <button id="play-btn" title="Play (Space)">▶</button>
+    <div id="time-readout">Now</div>
+    <button id="mode-btn" title="Toggle Total / Moment (M)">Total</button>
+  </div>
+  <div id="track" tabindex="0" role="slider" aria-label="Time slider">
+    <div class="tick-labels">
+      <span>−7 d</span>
+      <span>−3 d</span>
+      <span>Now</span>
+      <span>+24 h</span>
+      <span>+48 h</span>
+    </div>
+    <div id="rail"><div id="rail-fill"></div></div>
+    <div id="handle"></div>
+    <div id="time-bubble"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
