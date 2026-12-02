@@ -151,6 +151,7 @@ __pycache__/
 
 # Server data
 /archive/
+/secrets.env
 
 # Local probe results (committed intentionally)
 # docs/SOURCES.md is committed when probe is run
