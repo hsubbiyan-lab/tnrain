@@ -235,6 +235,19 @@ def probe_imd() -> list[ProbeResult]:
                                                             "IMD nowcast API (candidate)"),
         ("https://mausam.imd.gov.in/responsive/json/dist_warnlist_state.json",
                                                             "IMD district warn list JSON (candidate)"),
+        # city.imd.gov.in — city weather service (Chennai, Coimbatore, Madurai …)
+        # Loads observed rainfall + 7-day forecast for hundreds of Indian cities.
+        # Responsive portal often serves a single all-cities JSON without a key.
+        ("https://city.imd.gov.in/citywx/responsive/",
+                                                            "IMD city weather portal"),
+        ("https://city.imd.gov.in/citywx/responsive/json/cityweather_all_in.json",
+                                                            "IMD city weather all-India JSON (candidate)"),
+        ("https://city.imd.gov.in/citywx/responsive/json/today_all.json",
+                                                            "IMD city today all JSON (candidate)"),
+        ("https://city.imd.gov.in/citywx/responsive/api/cityweather",
+                                                            "IMD city weather API (candidate)"),
+        ("https://city.imd.gov.in/citywx/responsive/json/citywx_all.json",
+                                                            "IMD citywx all JSON (candidate)"),
     ]
     for url, label in candidates:
         r = probe_url(url)
