@@ -141,3 +141,16 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ruff_cache/
+.pytest_cache/
+
+# Server data
+/archive/
+
+# Local probe results (committed intentionally)
+# docs/SOURCES.md is committed when probe is run
