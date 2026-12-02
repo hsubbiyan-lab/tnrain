@@ -235,6 +235,16 @@ def probe_imd() -> list[ProbeResult]:
                                                             "IMD nowcast API (candidate)"),
         ("https://mausam.imd.gov.in/responsive/json/dist_warnlist_state.json",
                                                             "IMD district warn list JSON (candidate)"),
+        # RSMC New Delhi — WMO cyclone centre for North Indian Ocean
+        # Issues track/intensity advisories every 3h for Bay of Bengal cyclones.
+        # Most TN cyclones (Nivar, Michaung, Jawad …) are tracked here.
+        # Advisories are HTML/PDF; check for any machine-readable track endpoint.
+        ("https://rsmcnewdelhi.imd.gov.in/",
+                                                            "RSMC New Delhi main"),
+        ("https://rsmcnewdelhi.imd.gov.in/images/bulletin/",
+                                                            "RSMC bulletin directory"),
+        ("https://rsmcnewdelhi.imd.gov.in/report/cyclone/Northern-Indian-Ocean/",
+                                                            "RSMC NIO cyclone reports"),
         # city.imd.gov.in — city weather service (Chennai, Coimbatore, Madurai …)
         # Loads observed rainfall + 7-day forecast for hundreds of Indian cities.
         # Responsive portal often serves a single all-cities JSON without a key.
