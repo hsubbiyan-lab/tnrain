@@ -219,7 +219,14 @@ def probe_imd() -> list[ProbeResult]:
     candidates = [
         ("https://mausam.imd.gov.in/",                      "IMD main"),
         ("https://dsp.imdpune.gov.in/",                     "IMD DSP (data portal)"),
-        ("https://api.imd.gov.in/",                         "IMD API (needs IP whitelist)"),
+        ("https://api.imd.gov.in/",                         "IMD API root"),
+        ("https://api.imd.gov.in/public/api_reference.html","IMD public API reference (docs)"),
+        # Confirmed endpoint paths from api_reference.html:
+        # Registration via city.imd.gov.in/citywx/api_request.php (OTP form, no IP whitelist needed)
+        ("https://api.imd.gov.in/api/v1/districtrainfall",  "IMD district rainfall (needs key)"),
+        ("https://api.imd.gov.in/api/v1/staterainfall",     "IMD state rainfall (needs key)"),
+        ("https://api.imd.gov.in/api/v1/state_district_rainfall_forecast",
+                                                            "IMD 5-day state/district forecast (needs key)"),
         ("https://city.imd.gov.in/",                        "IMD city weather"),
         ("https://mausam.imd.gov.in/chennai/",              "IMD Chennai"),
         ("https://tnsmart.rimes.int/",                      "TN-SMART RIMES"),
