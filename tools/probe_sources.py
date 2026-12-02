@@ -223,6 +223,18 @@ def probe_imd() -> list[ProbeResult]:
         ("https://city.imd.gov.in/",                        "IMD city weather"),
         ("https://mausam.imd.gov.in/chennai/",              "IMD Chennai"),
         ("https://tnsmart.rimes.int/",                      "TN-SMART RIMES"),
+        # District-wise nowcast GIS (3-6h warnings, all districts incl. TN)
+        # The PHP page loads a GIS map; look for AJAX/JSON endpoints behind it.
+        ("https://mausam.imd.gov.in/responsive/districtWiseNowcastGIS.php",
+                                                            "IMD district nowcast GIS page"),
+        ("https://mausam.imd.gov.in/responsive/json/district_nowcast.json",
+                                                            "IMD district nowcast JSON (candidate)"),
+        ("https://mausam.imd.gov.in/responsive/json/nowcast_district.json",
+                                                            "IMD nowcast district JSON (candidate)"),
+        ("https://mausam.imd.gov.in/responsive/api/districtWiseNowcast",
+                                                            "IMD nowcast API (candidate)"),
+        ("https://mausam.imd.gov.in/responsive/json/dist_warnlist_state.json",
+                                                            "IMD district warn list JSON (candidate)"),
     ]
     for url, label in candidates:
         r = probe_url(url)
