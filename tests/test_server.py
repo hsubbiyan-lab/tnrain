@@ -229,5 +229,67 @@ class TestOpenMeteoFetch(unittest.TestCase):
             server.NLON = orig_nlon
 
 
+class TestKsndmcGauges(unittest.TestCase):
+    """Unit tests for _fetch_ksndmc_gauges normalisation."""
+
+    def test_returns_empty_when_no_url(self):
+        orig = server._KSNDMC_API_URL
+        try:
+            server._KSNDMC_API_URL = ""
+            result = server._fetch_ksndmc_gauges()
+            assert result == []
+        finally:
+            server._KSNDMC_API_URL = orig
+
+    @patch("server._get_json")
+    def test_list_response_filtered_to_bbox(self, mock_get):
+        mock_get.return_value = [
+            # Inside expanded bbox (Kodagu)
+            {"id": "1", "station_name": "Virajpet", "latitude": 12.1,
+             "longitude": 75.8, "rainfall": 5.5, "timestamp": 1700000000},
+            # Outside bbox entirely (North Karnataka)
+            {"id": "2", "station_name": "Bidar", "latitude": 17.9,
+             "longitude": 77.5, "rainfall": 1.0, "timestamp": 1700000000},
+        ]
+        orig = server._KSNDMC_API_URL
+        try:
+            server._KSNDMC_API_URL = "https://ksndmc.org/api/test"
+            result = server._fetch_ksndmc_gauges()
+            assert len(result) == 1
+            assert result[0]["name"] == "Virajpet"
+            assert result[0]["source"] == "ksndmc"
+            assert result[0]["rain_mm"] == 5.5
+        finally:
+            server._KSNDMC_API_URL = orig
+
+    @patch("server._get_json")
+    def test_dict_response_unwrapped(self, mock_get):
+        mock_get.return_value = {
+            "stations": [
+                {"id": "3", "name": "Madikeri", "lat": 12.4,
+                 "lon": 75.7, "rain": 12.0, "ts": 1700000000},
+            ]
+        }
+        orig = server._KSNDMC_API_URL
+        try:
+            server._KSNDMC_API_URL = "https://ksndmc.org/api/test"
+            result = server._fetch_ksndmc_gauges()
+            assert len(result) == 1
+            assert result[0]["id"] == "ksndmc_3"
+            assert result[0]["rain_mm"] == 12.0
+        finally:
+            server._KSNDMC_API_URL = orig
+
+    @patch("server._get_json", side_effect=OSError("connection refused"))
+    def test_network_error_returns_empty(self, _mock):
+        orig = server._KSNDMC_API_URL
+        try:
+            server._KSNDMC_API_URL = "https://ksndmc.org/api/test"
+            result = server._fetch_ksndmc_gauges()
+            assert result == []
+        finally:
+            server._KSNDMC_API_URL = orig
+
+
 if __name__ == "__main__":
     unittest.main()

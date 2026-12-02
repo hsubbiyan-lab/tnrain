@@ -327,21 +327,89 @@ def _normalise_cfm(raw: list) -> list[dict]:
     return [s for s in out if s["lat"] and s["lon"]]
 
 
+# ---------------------------------------------------------------------------
+# KSNDMC gauges (Karnataka — ~1,300 stations, openly accessible)
+# ---------------------------------------------------------------------------
+
+# KSNDMC_API_URL is left empty until probe_sources.py confirms the working
+# endpoint from an India VM.  Set via env var once known.
+# Candidates: https://ksndmc.org/sdmc/GetRainfallData
+#             https://ksndmc.org/api/rainfall/latest
+_KSNDMC_API_URL = os.environ.get("KSNDMC_API_URL", "")
+
+# Nilgiris / Coimbatore / Western Ghats border stations we care about.
+# KSNDMC covers districts: Mysuru, Chamarajanagar, Hassan, Kodagu (Coorg).
+# These border TN Rain's bounding box and fill the data gap at the Ghats edge.
+_KSNDMC_DISTRICTS = {"Mysuru", "Chamarajanagar", "Hassan", "Kodagu", "Dakshina Kannada"}
+
+
+def _fetch_ksndmc_gauges() -> list[dict]:
+    """Fetch KSNDMC rain gauge readings for Karnataka border districts.
+
+    Returns stations within or adjacent to the TN Rain bounding box.
+    Endpoint URL is set via KSNDMC_API_URL env var once confirmed by probe.
+    """
+    if not _KSNDMC_API_URL:
+        return []
+    try:
+        raw = _get_json(_KSNDMC_API_URL, timeout=15)
+    except Exception as exc:
+        log.warning("KSNDMC fetch failed: %s", exc)
+        return []
+
+    stations_raw: list = []
+    if isinstance(raw, list):
+        stations_raw = raw
+    elif isinstance(raw, dict):
+        for key in ("stations", "data", "results", "gauges"):
+            if isinstance(raw.get(key), list):
+                stations_raw = raw[key]
+                break
+
+    out = []
+    for s in stations_raw:
+        try:
+            lat = float(s.get("lat", s.get("latitude", s.get("Latitude", 0))) or 0)
+            lon = float(s.get("lon", s.get("longitude", s.get("Longitude", 0))) or 0)
+            # Keep only stations near our bounding box (expand west to 74.5 for Kodagu)
+            if not (LAT_MIN - 0.5 <= lat <= LAT_MAX + 1.0 and 74.5 <= lon <= LON_MAX + 0.5):
+                continue
+            out.append({
+                "id":      "ksndmc_" + str(s.get("id", s.get("station_id", s.get("StationId", "")))),
+                "name":    s.get("name", s.get("station_name", s.get("StationName", "unknown"))),
+                "lat":     lat,
+                "lon":     lon,
+                "rain_mm": float(s.get("rain", s.get("rainfall", s.get("Rainfall", 0))) or 0),
+                "period":  s.get("period", "1h"),
+                "ts":      int(s.get("ts", s.get("timestamp", time.time())) or time.time()),
+                "source":  "ksndmc",
+            })
+        except Exception:
+            continue
+    return out
+
+
 def _update_gauges() -> None:
     while True:
         try:
-            stations = _fetch_cfm_gauges()
+            cfm = _fetch_cfm_gauges()
+            ksndmc = _fetch_ksndmc_gauges()
+            stations = cfm + ksndmc
+            sources = "+".join(filter(None, [
+                "cfm" if cfm else "",
+                "ksndmc" if ksndmc else "",
+            ])) or "none"
             with _lock:
                 _gauge_cache.update(
                     ts=int(time.time()),
                     stations=stations,
-                    source="cfm" if stations else "none",
+                    source=sources,
                     error=None if stations else "no machine-readable endpoint found",
                 )
             if stations:
-                log.info("Gauges updated: %d stations", len(stations))
+                log.info("Gauges updated: %d stations (%s)", len(stations), sources)
             else:
-                log.warning("No gauge data — CFM endpoint not found")
+                log.warning("No gauge data — CFM and KSNDMC endpoints not found")
         except Exception as exc:
             log.error("Gauge update failed: %s", exc)
             with _lock:
