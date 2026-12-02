@@ -49,6 +49,9 @@ ARCHIVE_CAP_GB = float(os.environ.get("ARCHIVE_CAP_GB", "5"))
 EARTHDATA_USER = os.environ.get("EARTHDATA_USER", "")
 EARTHDATA_PASS = os.environ.get("EARTHDATA_PASS", "")
 
+# Set TNRAIN_MOCK=1 for local dev: synthetic rain data, no outbound calls
+MOCK_DATA = bool(os.environ.get("TNRAIN_MOCK"))
+
 USER_AGENT = "TN Rain/0.1 (+https://github.com/hsubbiyan-lab/tnrain; contact: open an issue)"
 
 # Poll intervals (seconds)
@@ -128,6 +131,46 @@ def _get_json(url: str, timeout: int = 20) -> Any:
 
 
 # ---------------------------------------------------------------------------
+# Mock data (TNRAIN_MOCK=1) — synthetic rain for local dev
+# ---------------------------------------------------------------------------
+
+
+def _make_mock_rain(past_days: int = 7, forecast_days: int = 2) -> dict[str, Any]:
+    """Generate synthetic rain grid for local development. No network calls."""
+    now = int(time.time())
+    t0 = (now - past_days * 86400) // 3600 * 3600
+    nhours = (past_days + forecast_days) * 24
+    hours = [t0 + i * 3600 for i in range(nhours)]
+
+    data = np.zeros((nhours, NLAT, NLON), dtype=np.float32)
+    lats_arr = np.array(LATS)
+    lons_arr = np.array(LONS)
+    lon_grid, lat_grid = np.meshgrid(lons_arr, lats_arr)
+
+    # (center_lat, center_lon, peak_hour, duration_h, peak_mm_h, sigma_deg)
+    events = [
+        (11.4, 76.6,  48, 24, 8.0, 0.8),   # Nilgiris
+        (13.1, 80.3,  72, 18, 5.0, 0.6),   # Chennai
+        (10.5, 77.0, 100, 36, 6.0, 0.9),   # Coimbatore
+        (11.0, 76.2, 120, 12, 14.0, 0.5),  # Western Ghats intense
+        ( 9.5, 77.5, 150, 20, 4.0, 0.7),   # Southern TN
+        (12.0, 79.5,  90, 30, 3.0, 1.0),   # North TN plains
+    ]
+    rng = np.random.default_rng(42)
+    for clat, clon, peak_h, dur, peak, sigma in events:
+        spatial = np.exp(-((lat_grid - clat) ** 2 + (lon_grid - clon) ** 2) / (2 * sigma ** 2))
+        half = dur / 2
+        for h in range(nhours):
+            t_off = abs(h - peak_h)
+            if t_off < half:
+                temporal = (1.0 - t_off / half) * rng.uniform(0.75, 1.25)
+                data[h] += (spatial * peak * temporal).astype(np.float32)
+
+    data = np.clip(data, 0, None).astype(np.float32)
+    return {"hours": hours, "data": data}
+
+
+# ---------------------------------------------------------------------------
 # Open-Meteo rain grid
 # ---------------------------------------------------------------------------
 
@@ -197,28 +240,33 @@ def _fetch_openmeteo_grid(past_days: int = 7, forecast_days: int = 2) -> dict[st
 def _update_rain() -> None:
     while True:
         try:
-            log.info("Fetching Open-Meteo rain grid…")
-            result = _fetch_openmeteo_grid(past_days=7, forecast_days=0)
+            if MOCK_DATA:
+                log.info("Mock mode: generating synthetic rain grid")
+                result = _make_mock_rain(past_days=7, forecast_days=0)
+                fcast = _make_mock_rain(past_days=0, forecast_days=2)
+            else:
+                log.info("Fetching Open-Meteo rain grid…")
+                result = _fetch_openmeteo_grid(past_days=7, forecast_days=0)
+                fcast = _fetch_openmeteo_grid(past_days=0, forecast_days=2)
             past_hours = result["hours"]
             past_data = result["data"]
-
-            fcast = _fetch_openmeteo_grid(past_days=0, forecast_days=2)
             fc_hours = fcast["hours"]
             fc_data = fcast["data"]
+            src = "mock" if MOCK_DATA else "open-meteo"
 
             with _lock:
                 _rain_cache.update(
                     ts=int(time.time()),
                     hours=past_hours,
                     data=past_data,
-                    source="open-meteo",
+                    source=src,
                     error=None,
                 )
                 _forecast_cache.update(
                     ts=int(time.time()),
                     hours=fc_hours,
                     data=fc_data,
-                    source="open-meteo",
+                    source=src,
                     error=None,
                 )
             _archive_rain(past_hours, past_data)

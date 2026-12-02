@@ -9,7 +9,7 @@ fi
 source .venv/bin/activate
 pip install -q -r requirements.txt
 
-echo "Starting TN Rain server on http://localhost:8787"
-echo "Open docs/index.html in a browser, or serve docs/ with:"
+echo "Starting TN Rain server on http://localhost:8787  (mock data mode)"
+echo "Serve the frontend in another terminal:"
 echo "  python3 -m http.server 8080 --directory docs"
-python3 server.py
+TNRAIN_MOCK=1 python3 server.py
