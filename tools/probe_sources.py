@@ -246,6 +246,42 @@ def probe_ksdma() -> list[ProbeResult]:
     return results
 
 
+def probe_ksndmc() -> list[ProbeResult]:
+    """KSNDMC — Karnataka State Natural Disaster Monitoring Centre.
+
+    Operates ~1,300 automatic rain gauges across Karnataka.  The portal is
+    openly accessible (no login wall reported by researchers), but exact JSON
+    API paths are undocumented.  Try a wide range of candidates so the India
+    probe reveals the working path.
+    """
+    base = "https://ksndmc.org"
+    base_www = "https://www.ksndmc.org"
+    candidates = [
+        (base + "/",                                    "KSNDMC homepage"),
+        (base + "/sdmc/",                               "KSNDMC /sdmc/ portal"),
+        (base + "/sdmc/rainfall_monitoring.aspx",       "KSNDMC rainfall monitoring page"),
+        (base + "/sdmc/GetRainfallData",                "KSNDMC GetRainfallData (ASPX handler)"),
+        (base + "/sdmc/GetStationData",                 "KSNDMC GetStationData"),
+        (base + "/rainfall/",                           "KSNDMC /rainfall/"),
+        (base + "/api/",                                "KSNDMC /api/ root"),
+        (base + "/api/rainfall",                        "KSNDMC /api/rainfall"),
+        (base + "/api/rainfall/latest",                 "KSNDMC /api/rainfall/latest"),
+        (base + "/api/stations",                        "KSNDMC /api/stations"),
+        (base + "/api/realtime",                        "KSNDMC /api/realtime"),
+        (base_www + "/",                                "KSNDMC www homepage"),
+        (base_www + "/sdmc/GetRainfallData",            "KSNDMC www GetRainfallData"),
+        # KSNDMC sometimes exposes data via NRSC/Bhuvan integration
+        ("https://bhuvan-app3.nrsc.gov.in/ksndmc/api/rainfall", "Bhuvan/KSNDMC rainfall"),
+    ]
+    results = []
+    for url, label in candidates:
+        r = probe_url(url)
+        r.name = label
+        r.notes = "KSNDMC: ~1300 gauges, Karnataka; look for JSON with station_id/rainfall_mm fields"
+        results.append(r)
+    return results
+
+
 def probe_openfreemap() -> list[ProbeResult]:
     """OpenFreeMap — basemap tiles."""
     results = []
@@ -295,7 +331,7 @@ def render_md(results: list[ProbeResult], meta: dict) -> str:
         sec = r.name.split(" ")[0] if " " in r.name else r.name
         # Group by first word
         for key in ["Open-Meteo", "NASA", "JAXA", "RainViewer", "CFM", "CWC", "India-WRIS",
-                    "IMD", "KSDMA", "Kerala", "TN-SMART", "OpenFreeMap"]:
+                    "IMD", "KSDMA", "KSNDMC", "Kerala", "Bhuvan", "TN-SMART", "OpenFreeMap"]:
             if r.name.startswith(key) or r.name.startswith("CFM") or key in r.name:
                 sec = key
                 break
@@ -349,6 +385,7 @@ def main() -> None:
         ("India-WRIS",    probe_india_wris),
         ("IMD",           probe_imd),
         ("KSDMA",         probe_ksdma),
+        ("KSNDMC",        probe_ksndmc),
         ("OpenFreeMap",   probe_openfreemap),
     ]
 
