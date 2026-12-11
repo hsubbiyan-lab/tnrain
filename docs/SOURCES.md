@@ -104,11 +104,37 @@ India VM result: ❌ Failed. Daily PDFs only, not machine-readable. Deferred.
 |--------|--------|---------|-------|
 | OpenFreeMap style (dark) | ❌ | — | Free basemap, no key needed |
 
+## AQI sources
+
+Researched 2026-12-11. Tamil Nadu has ~34 CAAQM stations operated by TNPCB;
+data is forwarded to CPCB and received back via the CPCB API. National count:
+~562 CAAQMS, ~468 operational (CSE May 2025).
+
+| Source | URL | Key needed | Notes |
+|--------|-----|-----------|-------|
+| CPCB Sameer dashboard (UI) | `app.cpcbccr.com/AQI` | No | HTML only; no official JSON API documented |
+| CPCB aqi_all_Parameters | `app.cpcbccr.com/aqi_dashboard/aqi_all_Parameters` | No (unofficial) | Reverse-engineered POST from 2022; unconfirmed alive in 2025. Needs probe from India. |
+| data.gov.in real-time AQI | `api.data.gov.in/resource/3b01bcb8-…/api` | Yes (free) | Official CPCB data; register at data.gov.in. Hourly, national, with state filter. |
+| OpenAQ v3 | `api.openaq.org/v3/locations` | Yes (free) | Pulls CPCB data; `/v3/locations?coordinates=10.8,78.0&radius=400000` for TN. Register at openaq.org. |
+| TNPCB AQI pages | `tnpcb.gov.in/aqi.php`, `/aqi_caaqms.php` | No | HTML pages; no machine-readable API found. 34 stations in TN. |
+| WAQI/AQICN | `api.waqi.info` | Yes (free) | Third-party aggregator; covers some CPCB stations. `api.waqi.info/feed/geo:{lat};{lon}/?token=…` |
+
+**Probe candidates added** to `tools/probe_sources.py` as `probe_aqi()` — run from India VM to confirm reachability.
+
+**Recommended path for V1 AQI:**
+1. Register at data.gov.in → get key → probe `api.data.gov.in` for TN stations
+2. If that works, add `TNRAIN_DATAGOV_KEY` env var and ingest hourly
+3. Fallback: OpenAQ v3 (also needs free key but stable REST API)
+
+AQI is a **V2 feature** — not in V1 scope, which covers rain/flood only.
+
+---
+
 ## Summary (India VM — 2026-12-11)
 
 | Source | India result | V1 plan |
 |--------|-------------|---------|
-| Open-Meteo forecast | ✅ | **Build now** — no key, no geo-block |
+| Open-Meteo forecast | ✅ | **Live** — district aggregation built |
 | IMD API v1 | ✅ (with key) | Register, then integrate |
 | Chennai Flood Monitor | ❌ | Drop from V1; watch for public API |
 | CWC river levels | ❌ | Drop from V1; deferred to V2 |
@@ -117,5 +143,6 @@ India VM result: ❌ Failed. Daily PDFs only, not machine-readable. Deferred.
 | NASA IMERG | ⏳ | Needs EarthData registration (US-hosted ok) |
 | KSNDMC gauges | 🔍 | Probe endpoint from India; code ready |
 | RainViewer radar | 🔍 | Tile overlay only; check terms |
+| AQI (CPCB / OpenAQ) | 🔍 | Probe from India; V2 feature |
 
-**Next step:** Build first live feed — Open-Meteo district aggregation, no key required.
+**Current live feed:** Open-Meteo district aggregation at `/api/districts` (no key, no geo-block).

@@ -324,6 +324,85 @@ def probe_ksndmc() -> list[ProbeResult]:
     return results
 
 
+def probe_aqi() -> list[ProbeResult]:
+    """AQI sources for Tamil Nadu — CPCB, TNPCB, OpenAQ, data.gov.in.
+
+    TN has ~34 CAAQM stations operated by TNPCB; data is forwarded to CPCB.
+    National count: ~562 CAAQMS, 468 operational (CSE May 2025).
+    """
+    results = []
+
+    # ── CPCB Sameer dashboard (app.cpcbccr.com) ──────────────────────────────
+    # Official UI: https://app.cpcbccr.com/AQI
+    # 2022 reverse-engineered POST: /aqi_dashboard/aqi_all_Parameters
+    # Try a GET first to confirm reachability; real data needs POST + base64 token.
+    for url, label in [
+        ("https://app.cpcbccr.com/AQI",                             "CPCB Sameer dashboard (UI)"),
+        ("https://app.cpcbccr.com/aqi_dashboard/aqi_all_Parameters","CPCB aqi_all_Parameters (unofficial POST)"),
+    ]:
+        r = probe_url(url)
+        r.name = label
+        r.notes = (
+            "CPCB/Sameer: ~468 CAAQM stations national; 34 in TN. "
+            "No official JSON API; unofficial POST endpoint from 2022 — confirm still live."
+        )
+        results.append(r)
+
+    # ── data.gov.in real-time AQI (needs free API key) ───────────────────────
+    # Resource: "Real time Air Quality Index from various locations"
+    # Resource ID: 3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69
+    # Key: register at https://data.gov.in/user/register
+    for url, label in [
+        ("https://api.data.gov.in/resource/3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69/api?api-key=test&format=json&limit=5",
+         "data.gov.in real-time AQI (needs key)"),
+        ("https://data.gov.in/resource/real-time-air-quality-index-various-locations",
+         "data.gov.in AQI resource page"),
+    ]:
+        r = probe_url(url)
+        r.name = label
+        r.notes = "Official CPCB data via data.gov.in; free API key required (register at data.gov.in)"
+        results.append(r)
+
+    # ── OpenAQ v3 ─────────────────────────────────────────────────────────────
+    # Free API key from https://openaq.org/register
+    # /v3/locations with coordinates filter for TN bounding box centre
+    # (lat 10.8 lon 78.0 radius 400 km covers most of TN)
+    for url, label in [
+        ("https://api.openaq.org/v3/locations?coordinates=10.8,78.0&radius=400000&limit=100",
+         "OpenAQ v3 locations (TN bbox, no key)"),
+        ("https://api.openaq.org/v3/locations?country_id=IN&limit=10",
+         "OpenAQ v3 locations India (no key)"),
+    ]:
+        r = probe_url(url)
+        r.name = label
+        r.notes = (
+            "OpenAQ v3: free key at openaq.org; pulls CPCB data. "
+            "No-key requests may work for listing but are rate-limited."
+        )
+        results.append(r)
+
+    # ── TNPCB AQI pages ───────────────────────────────────────────────────────
+    for url, label in [
+        ("https://tnpcb.gov.in/aqi.php",        "TNPCB AQI page (HTML)"),
+        ("https://tnpcb.gov.in/aqi_caaqms.php", "TNPCB CAAQMS AQI page (HTML)"),
+        ("https://tnpcb.gov.in/airquality.php", "TNPCB air quality page"),
+    ]:
+        r = probe_url(url)
+        r.name = label
+        r.notes = "TNPCB: 34 CAAQM stations; data pushed to CPCB and received back via CPCB API. HTML scrape only."
+        results.append(r)
+
+    # ── WAQI / AQICN (third-party aggregator) ────────────────────────────────
+    # Token-based API; covers some Indian CPCB stations.
+    # https://aqicn.org/data-platform/api/ — test endpoint (no key)
+    r = probe_url("https://api.waqi.info/feed/geo:13.08;80.27/?token=demo")
+    r.name = "WAQI/AQICN (demo token, Chennai)"
+    r.notes = "WAQI aggregates CPCB; demo token is throttled. Full token from aqicn.org/data-platform/api/"
+    results.append(r)
+
+    return results
+
+
 def probe_openfreemap() -> list[ProbeResult]:
     """OpenFreeMap — basemap tiles."""
     results = []
@@ -373,7 +452,9 @@ def render_md(results: list[ProbeResult], meta: dict) -> str:
         sec = r.name.split(" ")[0] if " " in r.name else r.name
         # Group by first word
         for key in ["Open-Meteo", "NASA", "JAXA", "RainViewer", "CFM", "CWC", "India-WRIS",
-                    "IMD", "KSDMA", "KSNDMC", "Kerala", "Bhuvan", "TN-SMART", "OpenFreeMap"]:
+                    "IMD", "KSDMA", "KSNDMC", "Kerala", "Bhuvan", "TN-SMART",
+                    "CPCB", "TNPCB", "OpenAQ", "data.gov.in", "WAQI",
+                    "OpenFreeMap"]:
             if r.name.startswith(key) or r.name.startswith("CFM") or key in r.name:
                 sec = key
                 break
@@ -428,6 +509,7 @@ def main() -> None:
         ("IMD",           probe_imd),
         ("KSDMA",         probe_ksdma),
         ("KSNDMC",        probe_ksndmc),
+        ("AQI",           probe_aqi),
         ("OpenFreeMap",   probe_openfreemap),
     ]
 
