@@ -11,6 +11,7 @@ Usage:
 from __future__ import annotations
 
 import base64
+import contextlib
 import gzip
 import hashlib
 import json
@@ -21,7 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -60,6 +61,11 @@ FORECAST_POLL_INTERVAL = 3600    # 1 hour
 GAUGE_POLL_INTERVAL = 300        # 5 min
 RIVER_POLL_INTERVAL = 600        # 10 min
 RAINVIEWER_POLL_INTERVAL = 300   # 5 min
+AQI_POLL_INTERVAL = 3600         # 1 hour
+
+# OpenAQ v3 configuration (key injected via proxy from env credential)
+OPENAQ_BASE = "https://api.openaq.org/v3"
+OPENAQ_MAX_STATIONS = 30         # max stations to fetch detail for per poll
 
 # ---------------------------------------------------------------------------
 # Grid geometry
@@ -163,6 +169,13 @@ _rainviewer_cache: dict[str, Any] = {
 _district_cache: dict[str, Any] = {
     "ts": 0,
     "districts": [],
+    "source": "none",
+    "error": None,
+}
+
+_aqi_cache: dict[str, Any] = {
+    "ts": 0,
+    "stations": [],
     "source": "none",
     "error": None,
 }
@@ -630,6 +643,153 @@ def _update_rainviewer() -> None:
 
 
 # ---------------------------------------------------------------------------
+# OpenAQ air quality
+# ---------------------------------------------------------------------------
+
+# PM2.5 breakpoints (µg/m³) → AQI category label
+def _aqi_category(pm25: float) -> str:
+    if pm25 <= 12.0:
+        return "good"
+    if pm25 <= 35.4:
+        return "moderate"
+    if pm25 <= 55.4:
+        return "usg"
+    if pm25 <= 150.4:
+        return "unhealthy"
+    return "very-unhealthy"
+
+
+# Synthetic AQI stations for MOCK_DATA mode
+_AQI_MOCK: list[dict] = [
+    {"id": "openaq_mock_1", "name": "Chennai – Manali", "lat": 13.17, "lon": 80.26, "pm25": 45.0, "category": "usg",          "ts": 0, "source": "mock"},
+    {"id": "openaq_mock_2", "name": "Coimbatore – Gandhipuram", "lat": 11.00, "lon": 76.96, "pm25": 22.0, "category": "moderate",     "ts": 0, "source": "mock"},
+    {"id": "openaq_mock_3", "name": "Madurai – Tallakulam", "lat": 9.95, "lon": 78.12, "pm25": 8.0,  "category": "good",          "ts": 0, "source": "mock"},
+    {"id": "openaq_mock_4", "name": "Nilgiris – Ooty",  "lat": 11.41, "lon": 76.70, "pm25": 5.0,  "category": "good",          "ts": 0, "source": "mock"},
+    {"id": "openaq_mock_5", "name": "Salem – Gugai",    "lat": 11.65, "lon": 78.19, "pm25": 70.0, "category": "unhealthy",      "ts": 0, "source": "mock"},
+]
+
+
+def _fetch_openaq() -> list[dict]:
+    """Fetch PM2.5 readings from OpenAQ v3 for TN bbox.
+
+    API key is injected by the proxy via the X-API-Key header (set in
+    the cloud environment credential). Falls back to empty list on any error.
+    """
+    bbox = f"{LON_MIN},{LAT_MIN},{LON_MAX},{LAT_MAX}"
+    raw = _get_json(f"{OPENAQ_BASE}/locations?bbox={bbox}&limit=200", timeout=20)
+    locations = raw.get("results", [])
+
+    cutoff_dt = datetime.now(UTC) - timedelta(hours=24)
+    cutoff_str = cutoff_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    out: list[dict] = []
+    checked = 0
+    for loc in locations:
+        if checked >= OPENAQ_MAX_STATIONS:
+            break
+
+        loc_id = loc.get("id")
+        if not loc_id:
+            continue
+
+        # Skip stations with no data in the last 24 h
+        dt_last = loc.get("datetimeLast", {}).get("utc", "")
+        if not dt_last or dt_last < cutoff_str:
+            checked += 1
+            continue
+
+        # Get sensors for this location
+        try:
+            sr = _get_json(f"{OPENAQ_BASE}/locations/{loc_id}/sensors", timeout=10)
+        except Exception:
+            checked += 1
+            continue
+
+        # Find a PM2.5 sensor with recent data
+        pm25_sensor = None
+        for s in sr.get("results", []):
+            if s.get("parameter", {}).get("name") == "pm25":
+                sdt = s.get("datetimeLast", {}).get("utc", "")
+                if sdt and sdt >= cutoff_str:
+                    pm25_sensor = s
+                    break
+
+        if not pm25_sensor:
+            checked += 1
+            continue
+
+        # Fetch latest measurement (date_from avoids stale historical data)
+        sensor_id = pm25_sensor.get("id")
+        try:
+            mr = _get_json(
+                f"{OPENAQ_BASE}/sensors/{sensor_id}/measurements"
+                f"?limit=1&date_from={cutoff_str}",
+                timeout=10,
+            )
+            meas = mr.get("results", [])
+            if not meas:
+                checked += 1
+                continue
+            m = meas[0]
+            value = float(m.get("value", -1))
+            if value < 0:
+                checked += 1
+                continue
+            ts_str = (
+                m.get("period", {}).get("datetimeTo", {}).get("utc")
+                or m.get("period", {}).get("datetimeFrom", {}).get("utc")
+                or ""
+            )
+        except Exception:
+            checked += 1
+            continue
+
+        lat = float(loc.get("coordinates", {}).get("latitude", 0) or 0)
+        lon = float(loc.get("coordinates", {}).get("longitude", 0) or 0)
+        if not (LAT_MIN <= lat <= LAT_MAX and LON_MIN <= lon <= LON_MAX):
+            checked += 1
+            continue
+
+        meas_ts = 0
+        if ts_str:
+            with contextlib.suppress(ValueError):
+                meas_ts = int(datetime.fromisoformat(ts_str.rstrip("Z")).replace(tzinfo=UTC).timestamp())
+
+        out.append({
+            "id":       f"openaq_{loc_id}",
+            "name":     loc.get("name", "unknown"),
+            "lat":      round(lat, 5),
+            "lon":      round(lon, 5),
+            "pm25":     round(value, 1),
+            "category": _aqi_category(value),
+            "ts":       meas_ts,
+            "source":   "openaq",
+        })
+        checked += 1
+
+    return out
+
+
+def _update_aqi() -> None:
+    while True:
+        try:
+            if MOCK_DATA:
+                stations = list(_AQI_MOCK)
+                src = "mock"
+            else:
+                stations = _fetch_openaq()
+                src = "openaq" if stations else "none"
+            with _lock:
+                _aqi_cache.update(ts=int(time.time()), stations=stations, source=src, error=None)
+            log.info("AQI updated: %d stations", len(stations))
+        except Exception as exc:
+            log.error("AQI update failed: %s", exc)
+            with _lock:
+                _aqi_cache["error"] = str(exc)
+        time.sleep(AQI_POLL_INTERVAL)
+
+
+# ---------------------------------------------------------------------------
 # Archive
 # ---------------------------------------------------------------------------
 
@@ -640,8 +800,6 @@ def _archive_rain(hours: list[int], data: np.ndarray) -> None:
     try:
         ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
         # One file per UTC day
-        from datetime import datetime
-
         days: dict[str, dict] = {}
         for i, ts in enumerate(hours):
             day = datetime.fromtimestamp(ts, tz=UTC).strftime("%Y%m%d")
@@ -733,6 +891,18 @@ def _forecast_response() -> bytes:
     return gzip.compress(json.dumps(payload).encode(), compresslevel=6)
 
 
+def _aqi_response() -> bytes:
+    with _lock:
+        ac = dict(_aqi_cache)
+    payload = {
+        "ts":       ac["ts"],
+        "source":   ac["source"],
+        "error":    ac["error"],
+        "stations": ac["stations"],
+    }
+    return gzip.compress(json.dumps(payload).encode(), compresslevel=6)
+
+
 def _districts_response() -> bytes:
     with _lock:
         dc = dict(_district_cache)
@@ -795,6 +965,14 @@ def _status_response() -> bytes:
                 "count": len(_district_cache["districts"]),
                 "ok": _district_cache["error"] is None and bool(_district_cache["districts"]),
                 "error": _district_cache["error"],
+            },
+            "aqi": {
+                "last_update": _aqi_cache["ts"],
+                "age_s": now - _aqi_cache["ts"],
+                "source": _aqi_cache["source"],
+                "count": len(_aqi_cache["stations"]),
+                "ok": _aqi_cache["error"] is None,
+                "error": _aqi_cache["error"],
             },
         }
     return json.dumps({"ts": now, "feeds": feeds}).encode()
@@ -867,6 +1045,12 @@ class Handler(BaseHTTPRequestHandler):
             enc = "gzip" if body[:2] == b"\x1f\x8b" else None
             self._send(200, ct, body, encoding=enc)
 
+        elif path == "/api/aqi":
+            body = _aqi_response()
+            ct = "application/json"
+            enc = "gzip" if body[:2] == b"\x1f\x8b" else None
+            self._send(200, ct, body, encoding=enc)
+
         elif path == "/api/status":
             self._send(200, "application/json", _status_response())
 
@@ -919,6 +1103,7 @@ def main() -> None:
     _start_poller(_update_gauges, "gauge-poller")
     _start_poller(_update_rivers, "river-poller")
     _start_poller(_update_rainviewer, "rainviewer-poller")
+    _start_poller(_update_aqi, "aqi-poller")
 
     httpd = HTTPServer(("", PORT), Handler)
     log.info("Listening on http://0.0.0.0:%d", PORT)

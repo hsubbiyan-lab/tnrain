@@ -46,6 +46,7 @@ const S = {
   districts:    [],     // [{ id, name, lat, lon, rain_1h, rain_24h, forecast_24h }, ...]
   gauges:       [],
   rivers:       [],
+  aqi:          [],     // [{ id, name, lat, lon, pm25, category, ts, source }, ...]
   rv:           { past: [], nowcast: [] },
 
   tOffset:      0,      // seconds from now (negative = past)
@@ -61,6 +62,7 @@ const S = {
     rainviewer:  false,
     gauges:      true,
     rivers:      true,
+    aqi:         false,
   },
 
   status: {},
@@ -300,6 +302,7 @@ function onMapLoad() {
   if (S.layers.gauges) addGaugeLayer();
   if (S.layers.rivers) addRiverLayer();
   if (S.layers.rainviewer) addRainViewerLayer();
+  if (S.layers.aqi && S.aqi.length) addAqiLayer();
 }
 
 // ── RainViewer layer ──────────────────────────────────────────────────────────
@@ -366,6 +369,76 @@ function addGaugeLayer() {
       },
     });
   }
+}
+
+// ── AQI layer ─────────────────────────────────────────────────────────────────
+
+const AQI_COLORS = {
+  'good':          '#27ae60',
+  'moderate':      '#f1c40f',
+  'usg':           '#e67e22',
+  'unhealthy':     '#e74c3c',
+  'very-unhealthy':'#8e44ad',
+};
+
+function addAqiLayer() {
+  const geojson = {
+    type: 'FeatureCollection',
+    features: S.aqi.map(s => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+      properties: { name: s.name, pm25: s.pm25, category: s.category, id: s.id },
+    })),
+  };
+
+  const color = ['match', ['get', 'category'],
+    'good',           AQI_COLORS.good,
+    'moderate',       AQI_COLORS.moderate,
+    'usg',            AQI_COLORS.usg,
+    'unhealthy',      AQI_COLORS.unhealthy,
+    'very-unhealthy', AQI_COLORS['very-unhealthy'],
+    '#aaaaaa',
+  ];
+
+  if (S.map.getSource('aqi')) {
+    S.map.getSource('aqi').setData(geojson);
+  } else {
+    S.map.addSource('aqi', { type: 'geojson', data: geojson });
+    S.map.addLayer({
+      id: 'aqi-layer',
+      type: 'circle',
+      source: 'aqi',
+      paint: {
+        'circle-radius':       8,
+        'circle-color':        color,
+        'circle-stroke-width': 2,
+        'circle-stroke-color': '#ffffff',
+        'circle-opacity':      0.92,
+      },
+    });
+    S.map.addLayer({
+      id: 'aqi-label',
+      type: 'symbol',
+      source: 'aqi',
+      layout: {
+        'text-field':  ['concat', ['to-string', ['get', 'pm25']], ' µg'],
+        'text-size':   9,
+        'text-offset': [0, 1.6],
+        'text-anchor': 'top',
+      },
+      paint: {
+        'text-color':       '#ffffff',
+        'text-halo-color':  'rgba(0,0,0,0.6)',
+        'text-halo-width':  1,
+      },
+    });
+  }
+}
+
+function removeAqiLayer() {
+  if (S.map.getLayer('aqi-label'))  S.map.removeLayer('aqi-label');
+  if (S.map.getLayer('aqi-layer'))  S.map.removeLayer('aqi-layer');
+  if (S.map.getSource('aqi'))       S.map.removeSource('aqi');
 }
 
 // ── River layer ───────────────────────────────────────────────────────────────
@@ -462,10 +535,10 @@ function onMapMouseMove(e) {
   popup.style.top  = (y - 40) + 'px';
   popup.style.display = 'block';
 
-  // Also check gauges/rivers
+  // Also check gauges/rivers/aqi
   const features = S.map.queryRenderedFeatures(
     [e.point.x, e.point.y],
-    { layers: ['gauges-layer', 'rivers-layer'] }
+    { layers: ['gauges-layer', 'rivers-layer', 'aqi-layer'] }
   );
   if (features.length) {
     const f = features[0];
@@ -478,9 +551,13 @@ function onMapMouseMove(e) {
     } else if (f.layer.id === 'rivers-layer') {
       document.getElementById('popup-title').textContent = `${p.river || ''} at ${p.name}`;
       document.getElementById('popup-val').textContent = p.level_m.toFixed(2) + ' m';
-      const pct = p.danger_m > 0 ? Math.round(p.level_m / p.danger_m * 100) : 0;
       document.getElementById('popup-sub').textContent =
         `Warning: ${p.warning_m}m · Danger: ${p.danger_m}m`;
+    } else if (f.layer.id === 'aqi-layer') {
+      document.getElementById('popup-title').textContent = p.name;
+      document.getElementById('popup-val').textContent = `${p.pm25} µg/m³ PM2.5`;
+      const catLabels = { good: 'Good', moderate: 'Moderate', usg: 'Unhealthy for Sensitive Groups', unhealthy: 'Unhealthy', 'very-unhealthy': 'Very Unhealthy' };
+      document.getElementById('popup-sub').textContent = catLabels[p.category] || p.category;
     }
   }
 }
@@ -722,7 +799,7 @@ function updateSourcesPanel() {
   const st = S.status;
   if (!st.feeds) return;
 
-  const names = { rain: 'Rain field', forecast: 'Forecast', districts: 'District summary', gauges: 'Rain gauges', rivers: 'River levels', rainviewer: 'Radar tiles' };
+  const names = { rain: 'Rain field', forecast: 'Forecast', districts: 'District summary', gauges: 'Rain gauges', rivers: 'River levels', rainviewer: 'Radar tiles', aqi: 'Air quality (PM2.5)' };
   const rows = Object.entries(st.feeds).map(([k, v]) => {
     const cls = v.ok ? 'ok' : v.error ? 'err' : 'none';
     const age = v.age_s < 120 ? `${v.age_s}s ago` : v.age_s < 7200 ? `${Math.round(v.age_s/60)}m ago` : `${Math.round(v.age_s/3600)}h ago`;
@@ -870,6 +947,15 @@ async function pollRainViewer() {
   setTimeout(pollRainViewer, 5 * 60 * 1000);
 }
 
+async function pollAqi() {
+  try {
+    const data = await fetchJSON('/api/aqi');
+    S.aqi = data.stations || [];
+    if (S.map && S.map.isStyleLoaded() && S.layers.aqi) addAqiLayer();
+  } catch (e) { console.warn('aqi poll:', e); }
+  setTimeout(pollAqi, 60 * 60 * 1000);
+}
+
 async function pollStatus() {
   try {
     S.status = await fetchJSON('/api/status');
@@ -917,6 +1003,7 @@ function setupControls() {
     'tog-rainviewer':  'rainviewer',
     'tog-gauges':      'gauges',
     'tog-rivers':      'rivers',
+    'tog-aqi':         'aqi',
   };
   for (const [id, layer] of Object.entries(toggles)) {
     const el = document.getElementById(id);
@@ -952,6 +1039,9 @@ function onLayerToggle(layer, on) {
     if (map.getLayer('rivers-layer')) map.setLayoutProperty('rivers-layer', 'visibility', vis);
     if (map.getLayer('rivers-label')) map.setLayoutProperty('rivers-label', 'visibility', vis);
   }
+  if (layer === 'aqi') {
+    if (on) addAqiLayer(); else removeAqiLayer();
+  }
   savePrefs();
 }
 
@@ -975,6 +1065,7 @@ function applyTheme() {
       if (S.layers.gauges) addGaugeLayer();
       if (S.layers.rivers) addRiverLayer();
       if (S.layers.rainviewer) addRainViewerLayer();
+      if (S.layers.aqi && S.aqi.length) addAqiLayer();
     });
   }
 }
@@ -1049,6 +1140,7 @@ function init() {
   pollGauges();
   pollRivers();
   pollRainViewer();
+  pollAqi();
   pollStatus();
 }
 

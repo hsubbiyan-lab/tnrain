@@ -103,6 +103,23 @@ class TestNormaliseCwc(unittest.TestCase):
         assert result == []
 
 
+class TestAqiCategory(unittest.TestCase):
+    def test_boundaries(self):
+        assert server._aqi_category(0.0)   == "good"
+        assert server._aqi_category(12.0)  == "good"
+        assert server._aqi_category(12.1)  == "moderate"
+        assert server._aqi_category(35.4)  == "moderate"
+        assert server._aqi_category(35.5)  == "usg"
+        assert server._aqi_category(55.4)  == "usg"
+        assert server._aqi_category(55.5)  == "unhealthy"
+        assert server._aqi_category(150.4) == "unhealthy"
+        assert server._aqi_category(150.5) == "very-unhealthy"
+        assert server._aqi_category(300.0) == "very-unhealthy"
+
+    def test_negative_treated_as_good(self):
+        assert server._aqi_category(-1.0) == "good"
+
+
 class TestStatusResponse(unittest.TestCase):
     def test_status_json(self):
         body = server._status_response()
@@ -110,7 +127,7 @@ class TestStatusResponse(unittest.TestCase):
         assert "ts" in data
         assert "feeds" in data
         feeds = data["feeds"]
-        for key in ("rain", "forecast", "gauges", "rivers", "rainviewer"):
+        for key in ("rain", "forecast", "gauges", "rivers", "rainviewer", "aqi"):
             assert key in feeds
             assert "ok" in feeds[key]
             assert "age_s" in feeds[key]
@@ -165,6 +182,14 @@ class TestHTTPHandler(unittest.TestCase):
 
     def test_rivers_ok(self):
         code, body, headers = self._get("/api/rivers")
+        assert code == 200
+        if headers.get("Content-Encoding") == "gzip":
+            body = gzip.decompress(body)
+        data = json.loads(body)
+        assert "stations" in data
+
+    def test_aqi_ok(self):
+        code, body, headers = self._get("/api/aqi")
         assert code == 200
         if headers.get("Content-Encoding") == "gzip":
             body = gzip.decompress(body)
