@@ -290,9 +290,9 @@ def _fetch_openmeteo_grid(past_days: int = 7, forecast_days: int = 2) -> dict[st
 
 def _build_district_data(
     rain_hours: list[int],
-    rain_data: "np.ndarray",
+    rain_data: np.ndarray,
     fc_hours: list[int],
-    fc_data: "np.ndarray",
+    fc_data: np.ndarray,
 ) -> list[dict]:
     """Aggregate Open-Meteo grid to per-district rainfall values.
 
