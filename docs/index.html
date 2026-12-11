@@ -34,6 +34,7 @@
 <div id="panel">
   <div class="tabs">
     <div class="tab active" data-tab="layers">Layers</div>
+    <div class="tab" data-tab="districts">Districts</div>
     <div class="tab" data-tab="gauges">Gauges</div>
     <div class="tab" data-tab="rivers">Rivers</div>
     <div class="tab" data-tab="sources">Sources</div>
@@ -103,6 +104,20 @@
       </div>
       <label class="toggle"><input type="checkbox" id="tog-rivers" checked><span class="slider"></span></label>
     </div>
+  </div>
+
+  <!-- Districts tab -->
+  <div class="tab-pane" id="tab-districts">
+    <div class="district-header">
+      <span>District</span>
+      <span title="Past 1 hour">1h mm</span>
+      <span title="Past 24 hours">24h mm</span>
+      <span title="Forecast next 24 hours" class="forecast-badge-col">+24h</span>
+    </div>
+    <div id="district-list">
+      <div style="color:var(--text-2);font-size:12px;padding:12px 0">Loading district data…</div>
+    </div>
+    <div style="color:var(--text-2);font-size:11px;padding:8px 0 4px">Model data (Open-Meteo 0.25°). Not gauge-corrected.</div>
   </div>
 
   <!-- Gauges tab -->

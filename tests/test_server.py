@@ -291,5 +291,49 @@ class TestKsndmcGauges(unittest.TestCase):
             server._KSNDMC_API_URL = orig
 
 
+class TestBuildDistrictData(unittest.TestCase):
+    def _make_grid(self, nhours: int, value: float) -> "np.ndarray":
+        return np.full((nhours, server.NLAT, server.NLON), value, dtype=np.float32)
+
+    def test_returns_one_entry_per_district(self):
+        rain_hours = [1700000000 - i * 3600 for i in range(24, -1, -1)]
+        fc_hours   = [1700000000 + i * 3600 for i in range(1, 49)]
+        rain_data  = self._make_grid(len(rain_hours), 2.0)
+        fc_data    = self._make_grid(len(fc_hours), 1.0)
+        result = server._build_district_data(rain_hours, rain_data, fc_hours, fc_data)
+        assert len(result) == len(server.TN_DISTRICTS)
+
+    def test_rain_24h_sums_correctly(self):
+        now = int(import_time := __import__("time").time())
+        rain_hours = [now - (23 - i) * 3600 for i in range(24)]
+        fc_hours   = [now + i * 3600 for i in range(1, 25)]
+        rain_data  = self._make_grid(24, 1.5)   # 1.5 mm/h every hour
+        fc_data    = self._make_grid(24, 0.5)
+        result = server._build_district_data(rain_hours, rain_data, fc_hours, fc_data)
+        d = next(r for r in result if r["id"] == "chennai")
+        assert d["rain_24h"] == pytest.approx(24 * 1.5, rel=0.05)
+        assert d["forecast_24h"] == pytest.approx(24 * 0.5, rel=0.05)
+
+    def test_grid_indices_clamped(self):
+        # Palakkad lon (76.65) is inside bbox — should not raise
+        rain_hours = [1700000000]
+        fc_hours   = [1700000100]
+        rain_data  = self._make_grid(1, 0.0)
+        fc_data    = self._make_grid(1, 0.0)
+        result = server._build_district_data(rain_hours, rain_data, fc_hours, fc_data)
+        palakkad = next(r for r in result if r["id"] == "palakkad")
+        assert palakkad["rain_1h"] == 0.0
+
+    def test_empty_hours_returns_zeros(self):
+        result = server._build_district_data(
+            [], np.zeros((0, server.NLAT, server.NLON), dtype=np.float32),
+            [], np.zeros((0, server.NLAT, server.NLON), dtype=np.float32),
+        )
+        assert all(d["rain_1h"] == 0.0 and d["rain_24h"] == 0.0 for d in result)
+
+
+import pytest  # noqa: E402
+
+
 if __name__ == "__main__":
     unittest.main()
