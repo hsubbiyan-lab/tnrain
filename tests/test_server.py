@@ -7,6 +7,7 @@ import gzip
 import json
 import sys
 import threading
+import time
 import unittest
 import urllib.request
 from http.server import HTTPServer
@@ -14,6 +15,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -292,7 +294,7 @@ class TestKsndmcGauges(unittest.TestCase):
 
 
 class TestBuildDistrictData(unittest.TestCase):
-    def _make_grid(self, nhours: int, value: float) -> "np.ndarray":
+    def _make_grid(self, nhours: int, value: float) -> np.ndarray:
         return np.full((nhours, server.NLAT, server.NLON), value, dtype=np.float32)
 
     def test_returns_one_entry_per_district(self):
@@ -304,7 +306,7 @@ class TestBuildDistrictData(unittest.TestCase):
         assert len(result) == len(server.TN_DISTRICTS)
 
     def test_rain_24h_sums_correctly(self):
-        now = int(import_time := __import__("time").time())
+        now = int(time.time())
         rain_hours = [now - (23 - i) * 3600 for i in range(24)]
         fc_hours   = [now + i * 3600 for i in range(1, 25)]
         rain_data  = self._make_grid(24, 1.5)   # 1.5 mm/h every hour
@@ -330,9 +332,6 @@ class TestBuildDistrictData(unittest.TestCase):
             [], np.zeros((0, server.NLAT, server.NLON), dtype=np.float32),
         )
         assert all(d["rain_1h"] == 0.0 and d["rain_24h"] == 0.0 for d in result)
-
-
-import pytest  # noqa: E402
 
 
 if __name__ == "__main__":
