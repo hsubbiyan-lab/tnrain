@@ -1,8 +1,26 @@
 # TN Rain — India Server Runbook
 
-Steps for someone in India (e.g. a VM at Hetzner Bangalore, AWS ap-south-1, or similar)
-to pull the repo, start the server with live data, verify each feed, and run the source
-probes. Run from an Ubuntu 22.04 or 24.04 instance with a fixed public IP.
+Steps for someone in India to pull the repo, start the server with live data, verify each
+feed, and run the source probes. Run from an Ubuntu 22.04 or 24.04 instance with a fixed
+public IP.
+
+---
+
+## Choosing a host
+
+A fixed India-region IP is important: IMD's API requires IP whitelisting (India-only).
+Recommended options, ranked by cost:
+
+| Provider | Region | Cost/mo | RAM | Fixed IP | Notes |
+|---|---|---|---|---|---|
+| **Oracle Cloud Free** | Mumbai / Hyderabad | **$0** forever | up to 24 GB (ARM A1) | ✅ | Best deal. India capacity sometimes exhausted — Hyderabad slightly easier to claim. Choose India as home region at signup (permanent). Needs credit card for verification. |
+| Vultr | Mumbai, Bangalore, Delhi | ~$5 | 1 GB | ✅ | Straightforward KVM, hourly billing, plain Ubuntu. Three India cities. |
+| DigitalOcean | Bangalore (BLR1) | ~$6 | 1 GB | ✅ | Bangalore DC launched Oct 2024. Well-documented. 512 MB plan too tight for numpy. |
+| AWS Free Tier | Mumbai (ap-south-1) | $0 for 12 mo, then ~$8–10 | 1 GB (t3.micro) | ✅ (Elastic IP) | Good for a year of dev. Billing jumps after free tier. |
+| GCP | Mumbai (asia-south1) | ~$7 | 1 GB | ✅ | Always-free e2-micro is US-only; $300 trial credit works but expires. |
+
+**Recommendation:** Try Oracle Cloud Free (Hyderabad) first. If capacity is unavailable,
+use Vultr Mumbai ($5/mo) or DigitalOcean Bangalore ($6/mo).
 
 ---
 

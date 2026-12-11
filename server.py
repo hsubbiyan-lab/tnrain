@@ -110,6 +110,7 @@ TN_DISTRICTS: list[dict] = [
     {"id": "vellore",         "name": "Vellore",         "lat": 12.92, "lon": 79.14},
     {"id": "villupuram",      "name": "Villupuram",      "lat": 11.94, "lon": 79.49},
     {"id": "virudhunagar",    "name": "Virudhunagar",    "lat":  9.57, "lon": 77.95},
+    {"id": "kanyakumari",     "name": "Kanyakumari",     "lat":  8.18, "lon": 77.43},
     # Palakkad (Kerala) — within bounding box
     {"id": "palakkad",        "name": "Palakkad",        "lat": 10.77, "lon": 76.65},
 ]
