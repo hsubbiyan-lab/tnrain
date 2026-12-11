@@ -219,10 +219,52 @@ def probe_imd() -> list[ProbeResult]:
     candidates = [
         ("https://mausam.imd.gov.in/",                      "IMD main"),
         ("https://dsp.imdpune.gov.in/",                     "IMD DSP (data portal)"),
-        ("https://api.imd.gov.in/",                         "IMD API (needs IP whitelist)"),
+        ("https://api.imd.gov.in/",                         "IMD API root"),
+        ("https://api.imd.gov.in/public/api_reference.html","IMD public API reference (docs)"),
+        # Confirmed endpoint paths from api_reference.html:
+        # Registration via city.imd.gov.in/citywx/api_request.php (OTP form, no IP whitelist needed)
+        ("https://api.imd.gov.in/api/v1/districtrainfall",  "IMD district rainfall (needs key)"),
+        ("https://api.imd.gov.in/api/v1/staterainfall",     "IMD state rainfall (needs key)"),
+        ("https://api.imd.gov.in/api/v1/state_district_rainfall_forecast",
+                                                            "IMD 5-day state/district forecast (needs key)"),
         ("https://city.imd.gov.in/",                        "IMD city weather"),
         ("https://mausam.imd.gov.in/chennai/",              "IMD Chennai"),
         ("https://tnsmart.rimes.int/",                      "TN-SMART RIMES"),
+        # District-wise nowcast GIS (3-6h warnings, all districts incl. TN)
+        # The PHP page loads a GIS map; look for AJAX/JSON endpoints behind it.
+        ("https://mausam.imd.gov.in/responsive/districtWiseNowcastGIS.php",
+                                                            "IMD district nowcast GIS page"),
+        ("https://mausam.imd.gov.in/responsive/json/district_nowcast.json",
+                                                            "IMD district nowcast JSON (candidate)"),
+        ("https://mausam.imd.gov.in/responsive/json/nowcast_district.json",
+                                                            "IMD nowcast district JSON (candidate)"),
+        ("https://mausam.imd.gov.in/responsive/api/districtWiseNowcast",
+                                                            "IMD nowcast API (candidate)"),
+        ("https://mausam.imd.gov.in/responsive/json/dist_warnlist_state.json",
+                                                            "IMD district warn list JSON (candidate)"),
+        # RSMC New Delhi — WMO cyclone centre for North Indian Ocean
+        # Issues track/intensity advisories every 3h for Bay of Bengal cyclones.
+        # Most TN cyclones (Nivar, Michaung, Jawad …) are tracked here.
+        # Advisories are HTML/PDF; check for any machine-readable track endpoint.
+        ("https://rsmcnewdelhi.imd.gov.in/",
+                                                            "RSMC New Delhi main"),
+        ("https://rsmcnewdelhi.imd.gov.in/images/bulletin/",
+                                                            "RSMC bulletin directory"),
+        ("https://rsmcnewdelhi.imd.gov.in/report/cyclone/Northern-Indian-Ocean/",
+                                                            "RSMC NIO cyclone reports"),
+        # city.imd.gov.in — city weather service (Chennai, Coimbatore, Madurai …)
+        # Loads observed rainfall + 7-day forecast for hundreds of Indian cities.
+        # Responsive portal often serves a single all-cities JSON without a key.
+        ("https://city.imd.gov.in/citywx/responsive/",
+                                                            "IMD city weather portal"),
+        ("https://city.imd.gov.in/citywx/responsive/json/cityweather_all_in.json",
+                                                            "IMD city weather all-India JSON (candidate)"),
+        ("https://city.imd.gov.in/citywx/responsive/json/today_all.json",
+                                                            "IMD city today all JSON (candidate)"),
+        ("https://city.imd.gov.in/citywx/responsive/api/cityweather",
+                                                            "IMD city weather API (candidate)"),
+        ("https://city.imd.gov.in/citywx/responsive/json/citywx_all.json",
+                                                            "IMD citywx all JSON (candidate)"),
     ]
     for url, label in candidates:
         r = probe_url(url)
@@ -242,6 +284,42 @@ def probe_ksdma() -> list[ProbeResult]:
         r = probe_url(url)
         r.name = label
         r.notes = "51 new AWS (2026), near-real-time, public access unknown"
+        results.append(r)
+    return results
+
+
+def probe_ksndmc() -> list[ProbeResult]:
+    """KSNDMC — Karnataka State Natural Disaster Monitoring Centre.
+
+    Operates ~1,300 automatic rain gauges across Karnataka.  The portal is
+    openly accessible (no login wall reported by researchers), but exact JSON
+    API paths are undocumented.  Try a wide range of candidates so the India
+    probe reveals the working path.
+    """
+    base = "https://ksndmc.org"
+    base_www = "https://www.ksndmc.org"
+    candidates = [
+        (base + "/",                                    "KSNDMC homepage"),
+        (base + "/sdmc/",                               "KSNDMC /sdmc/ portal"),
+        (base + "/sdmc/rainfall_monitoring.aspx",       "KSNDMC rainfall monitoring page"),
+        (base + "/sdmc/GetRainfallData",                "KSNDMC GetRainfallData (ASPX handler)"),
+        (base + "/sdmc/GetStationData",                 "KSNDMC GetStationData"),
+        (base + "/rainfall/",                           "KSNDMC /rainfall/"),
+        (base + "/api/",                                "KSNDMC /api/ root"),
+        (base + "/api/rainfall",                        "KSNDMC /api/rainfall"),
+        (base + "/api/rainfall/latest",                 "KSNDMC /api/rainfall/latest"),
+        (base + "/api/stations",                        "KSNDMC /api/stations"),
+        (base + "/api/realtime",                        "KSNDMC /api/realtime"),
+        (base_www + "/",                                "KSNDMC www homepage"),
+        (base_www + "/sdmc/GetRainfallData",            "KSNDMC www GetRainfallData"),
+        # KSNDMC sometimes exposes data via NRSC/Bhuvan integration
+        ("https://bhuvan-app3.nrsc.gov.in/ksndmc/api/rainfall", "Bhuvan/KSNDMC rainfall"),
+    ]
+    results = []
+    for url, label in candidates:
+        r = probe_url(url)
+        r.name = label
+        r.notes = "KSNDMC: ~1300 gauges, Karnataka; look for JSON with station_id/rainfall_mm fields"
         results.append(r)
     return results
 
@@ -295,7 +373,7 @@ def render_md(results: list[ProbeResult], meta: dict) -> str:
         sec = r.name.split(" ")[0] if " " in r.name else r.name
         # Group by first word
         for key in ["Open-Meteo", "NASA", "JAXA", "RainViewer", "CFM", "CWC", "India-WRIS",
-                    "IMD", "KSDMA", "Kerala", "TN-SMART", "OpenFreeMap"]:
+                    "IMD", "KSDMA", "KSNDMC", "Kerala", "Bhuvan", "TN-SMART", "OpenFreeMap"]:
             if r.name.startswith(key) or r.name.startswith("CFM") or key in r.name:
                 sec = key
                 break
@@ -349,6 +427,7 @@ def main() -> None:
         ("India-WRIS",    probe_india_wris),
         ("IMD",           probe_imd),
         ("KSDMA",         probe_ksdma),
+        ("KSNDMC",        probe_ksndmc),
         ("OpenFreeMap",   probe_openfreemap),
     ]
 
