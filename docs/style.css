@@ -437,6 +437,38 @@ html, body {
   letter-spacing: 0.04em;
 }
 
+/* ── District table ──────────────────────────────────*/
+.district-header {
+  display: grid;
+  grid-template-columns: 1fr 52px 52px 44px;
+  gap: 4px;
+  padding: 6px 4px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--line);
+}
+.forecast-badge-col {
+  color: var(--forecast);
+}
+.district-row {
+  display: grid;
+  grid-template-columns: 1fr 52px 52px 44px;
+  gap: 4px;
+  padding: 5px 4px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+  transition: background 0.1s;
+}
+.district-row:hover { background: var(--surface-2); }
+.district-row .dname { color: var(--text); }
+.district-row .dval  { color: var(--text); font-variant-numeric: tabular-nums; text-align: right; }
+.district-row .dfore { color: var(--forecast); font-variant-numeric: tabular-nums; text-align: right; }
+.district-row.heavy  .dname { color: var(--warning); }
+.district-row.severe .dname { color: var(--critical); }
+
 /* ── Responsive ───────────────────────────────────── */
 @media (max-width: 760px) {
   #panel {

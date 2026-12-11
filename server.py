@@ -70,6 +70,50 @@ LONS = list(np.arange(LON_MIN, LON_MAX + GRID_RES / 2, GRID_RES))
 NLAT = len(LATS)
 NLON = len(LONS)
 
+# District centroids (approximate HQ lat/lon) for per-district rainfall summaries.
+# 38 Tamil Nadu districts + Palakkad (Kerala, within bbox).
+TN_DISTRICTS: list[dict] = [
+    {"id": "ariyalur",        "name": "Ariyalur",        "lat": 11.14, "lon": 79.08},
+    {"id": "chengalpattu",    "name": "Chengalpattu",    "lat": 12.69, "lon": 79.98},
+    {"id": "chennai",         "name": "Chennai",         "lat": 13.08, "lon": 80.27},
+    {"id": "coimbatore",      "name": "Coimbatore",      "lat": 11.00, "lon": 76.95},
+    {"id": "cuddalore",       "name": "Cuddalore",       "lat": 11.75, "lon": 79.76},
+    {"id": "dharmapuri",      "name": "Dharmapuri",      "lat": 12.13, "lon": 78.16},
+    {"id": "dindigul",        "name": "Dindigul",        "lat": 10.37, "lon": 77.98},
+    {"id": "erode",           "name": "Erode",           "lat": 11.34, "lon": 77.73},
+    {"id": "kallakurichi",    "name": "Kallakurichi",    "lat": 11.73, "lon": 78.96},
+    {"id": "kancheepuram",    "name": "Kancheepuram",    "lat": 12.84, "lon": 79.70},
+    {"id": "karur",           "name": "Karur",           "lat": 10.96, "lon": 78.08},
+    {"id": "krishnagiri",     "name": "Krishnagiri",     "lat": 12.52, "lon": 78.21},
+    {"id": "madurai",         "name": "Madurai",         "lat":  9.92, "lon": 78.12},
+    {"id": "mayiladuthurai",  "name": "Mayiladuthurai",  "lat": 11.10, "lon": 79.65},
+    {"id": "nagapattinam",    "name": "Nagapattinam",    "lat": 10.76, "lon": 79.84},
+    {"id": "namakkal",        "name": "Namakkal",        "lat": 11.22, "lon": 78.17},
+    {"id": "nilgiris",        "name": "Nilgiris",        "lat": 11.49, "lon": 76.73},
+    {"id": "perambalur",      "name": "Perambalur",      "lat": 11.23, "lon": 78.88},
+    {"id": "pudukkottai",     "name": "Pudukkottai",     "lat": 10.38, "lon": 78.82},
+    {"id": "ramanathapuram",  "name": "Ramanathapuram",  "lat":  9.37, "lon": 78.83},
+    {"id": "ranipet",         "name": "Ranipet",         "lat": 12.92, "lon": 79.33},
+    {"id": "salem",           "name": "Salem",           "lat": 11.65, "lon": 78.15},
+    {"id": "sivagangai",      "name": "Sivagangai",      "lat":  9.84, "lon": 78.47},
+    {"id": "tenkasi",         "name": "Tenkasi",         "lat":  8.96, "lon": 77.32},
+    {"id": "thanjavur",       "name": "Thanjavur",       "lat": 10.79, "lon": 79.14},
+    {"id": "theni",           "name": "Theni",           "lat": 10.01, "lon": 77.48},
+    {"id": "thoothukudi",     "name": "Thoothukudi",     "lat":  8.79, "lon": 78.13},
+    {"id": "tiruchirappalli", "name": "Tiruchirappalli", "lat": 10.80, "lon": 78.69},
+    {"id": "tirunelveli",     "name": "Tirunelveli",     "lat":  8.73, "lon": 77.69},
+    {"id": "tirupathur",      "name": "Tirupathur",      "lat": 12.49, "lon": 78.57},
+    {"id": "tiruppur",        "name": "Tiruppur",        "lat": 11.11, "lon": 77.34},
+    {"id": "tiruvallur",      "name": "Tiruvallur",      "lat": 13.14, "lon": 79.91},
+    {"id": "tiruvannamalai",  "name": "Tiruvannamalai",  "lat": 12.23, "lon": 79.07},
+    {"id": "tiruvarur",       "name": "Tiruvarur",       "lat": 10.77, "lon": 79.63},
+    {"id": "vellore",         "name": "Vellore",         "lat": 12.92, "lon": 79.14},
+    {"id": "villupuram",      "name": "Villupuram",      "lat": 11.94, "lon": 79.49},
+    {"id": "virudhunagar",    "name": "Virudhunagar",    "lat":  9.57, "lon": 77.95},
+    # Palakkad (Kerala) — within bounding box
+    {"id": "palakkad",        "name": "Palakkad",        "lat": 10.77, "lon": 76.65},
+]
+
 log = logging.getLogger("tnrain")
 
 # ---------------------------------------------------------------------------
@@ -112,6 +156,13 @@ _rainviewer_cache: dict[str, Any] = {
     "ts": 0,
     "past": [],
     "nowcast": [],
+    "error": None,
+}
+
+_district_cache: dict[str, Any] = {
+    "ts": 0,
+    "districts": [],
+    "source": "none",
     "error": None,
 }
 
@@ -237,6 +288,62 @@ def _fetch_openmeteo_grid(past_days: int = 7, forecast_days: int = 2) -> dict[st
     return {"hours": all_times, "data": data}
 
 
+def _build_district_data(
+    rain_hours: list[int],
+    rain_data: np.ndarray,
+    fc_hours: list[int],
+    fc_data: np.ndarray,
+) -> list[dict]:
+    """Aggregate Open-Meteo grid to per-district rainfall values.
+
+    For each district, finds the nearest 0.25° grid cell and returns:
+      rain_1h   — most recent past hour (mm)
+      rain_24h  — sum of last 24 past hours (mm)
+      forecast_24h — sum of next 24 forecast hours (mm)
+    """
+    now = int(time.time())
+
+    # Find index of the latest past hour that is <= now
+    latest_idx = 0
+    for idx in range(len(rain_hours) - 1, -1, -1):
+        if rain_hours[idx] <= now:
+            latest_idx = idx
+            break
+
+    # Forecast: indices of future hours in ascending order, capped at 48
+    future_idxs = [i for i, t in enumerate(fc_hours) if t > now][:48]
+
+    out = []
+    for d in TN_DISTRICTS:
+        i_lat = int(round((d["lat"] - LAT_MIN) / GRID_RES))
+        i_lat = max(0, min(NLAT - 1, i_lat))
+        i_lon = int(round((d["lon"] - LON_MIN) / GRID_RES))
+        i_lon = max(0, min(NLON - 1, i_lon))
+
+        rain_1h = 0.0
+        rain_24h = 0.0
+        if len(rain_hours) > 0:
+            rain_1h = float(rain_data[latest_idx, i_lat, i_lon])
+            start_24 = max(0, latest_idx - 23)
+            rain_24h = float(np.sum(rain_data[start_24 : latest_idx + 1, i_lat, i_lon]))
+
+        forecast_24h = 0.0
+        if future_idxs:
+            forecast_24h = float(np.sum(fc_data[future_idxs[:24], i_lat, i_lon]))
+
+        out.append({
+            "id":           d["id"],
+            "name":         d["name"],
+            "lat":          d["lat"],
+            "lon":          d["lon"],
+            "rain_1h":      round(rain_1h, 1),
+            "rain_24h":     round(rain_24h, 1),
+            "forecast_24h": round(forecast_24h, 1),
+        })
+
+    return out
+
+
 def _update_rain() -> None:
     while True:
         try:
@@ -270,11 +377,15 @@ def _update_rain() -> None:
                     error=None,
                 )
             _archive_rain(past_hours, past_data)
-            log.info("Rain grid updated: %d hours, grid %dx%d", len(past_hours), NLAT, NLON)
+            districts = _build_district_data(past_hours, past_data, fc_hours, fc_data)
+            with _lock:
+                _district_cache.update(ts=int(time.time()), districts=districts, source=src, error=None)
+            log.info("Rain grid updated: %d hours, grid %dx%d, %d districts", len(past_hours), NLAT, NLON, len(districts))
         except Exception as exc:
             log.error("Rain update failed: %s", exc)
             with _lock:
                 _rain_cache["error"] = str(exc)
+                _district_cache["error"] = str(exc)
         time.sleep(RAIN_POLL_INTERVAL)
 
 
@@ -621,6 +732,20 @@ def _forecast_response() -> bytes:
     return gzip.compress(json.dumps(payload).encode(), compresslevel=6)
 
 
+def _districts_response() -> bytes:
+    with _lock:
+        dc = dict(_district_cache)
+    if not dc["districts"]:
+        return json.dumps({"error": dc.get("error", "not ready")}).encode()
+    payload = {
+        "ts":       dc["ts"],
+        "source":   dc["source"],
+        "note":     "0.25° grid nearest each district HQ; model data, not gauge-corrected",
+        "districts": dc["districts"],
+    }
+    return gzip.compress(json.dumps(payload).encode(), compresslevel=6)
+
+
 def _status_response() -> bytes:
     now = int(time.time())
     with _lock:
@@ -661,6 +786,14 @@ def _status_response() -> bytes:
                 "frames": len(_rainviewer_cache["past"]) + len(_rainviewer_cache["nowcast"]),
                 "ok": _rainviewer_cache["error"] is None,
                 "error": _rainviewer_cache["error"],
+            },
+            "districts": {
+                "last_update": _district_cache["ts"],
+                "age_s": now - _district_cache["ts"],
+                "source": _district_cache["source"],
+                "count": len(_district_cache["districts"]),
+                "ok": _district_cache["error"] is None and bool(_district_cache["districts"]),
+                "error": _district_cache["error"],
             },
         }
     return json.dumps({"ts": now, "feeds": feeds}).encode()
@@ -726,6 +859,12 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 body = json.dumps(_rainviewer_cache).encode()
             self._send(200, "application/json", gzip.compress(body), encoding="gzip")
+
+        elif path == "/api/districts":
+            body = _districts_response()
+            ct = "application/json"
+            enc = "gzip" if body[:2] == b"\x1f\x8b" else None
+            self._send(200, ct, body, encoding=enc)
 
         elif path == "/api/status":
             self._send(200, "application/json", _status_response())

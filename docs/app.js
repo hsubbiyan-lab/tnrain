@@ -5,6 +5,7 @@
  * Data flow:
  *   server /api/rain      → past 7-day hourly 0.25° grid (Open-Meteo)
  *   server /api/forecast  → next 48-hour grid (Open-Meteo IFS)
+ *   server /api/districts → per-district rainfall summary (derived from grid)
  *   server /api/gauges    → Chennai Flood Monitor rain gauges
  *   server /api/rivers    → CWC river levels
  *   server /api/rainviewer → RainViewer radar frame list
@@ -42,6 +43,7 @@ const S = {
 
   rain:         null,   // { hours[], data: Float32Array, nlat, nlon, lat0, lon0, dlat, dlon }
   forecast:     null,   // same shape
+  districts:    [],     // [{ id, name, lat, lon, rain_1h, rain_24h, forecast_24h }, ...]
   gauges:       [],
   rivers:       [],
   rv:           { past: [], nowcast: [] },
@@ -720,7 +722,7 @@ function updateSourcesPanel() {
   const st = S.status;
   if (!st.feeds) return;
 
-  const names = { rain: 'Rain field', forecast: 'Forecast', gauges: 'Rain gauges', rivers: 'River levels', rainviewer: 'Radar tiles' };
+  const names = { rain: 'Rain field', forecast: 'Forecast', districts: 'District summary', gauges: 'Rain gauges', rivers: 'River levels', rainviewer: 'Radar tiles' };
   const rows = Object.entries(st.feeds).map(([k, v]) => {
     const cls = v.ok ? 'ok' : v.error ? 'err' : 'none';
     const age = v.age_s < 120 ? `${v.age_s}s ago` : v.age_s < 7200 ? `${Math.round(v.age_s/60)}m ago` : `${Math.round(v.age_s/3600)}h ago`;
@@ -776,6 +778,30 @@ function updateRiverList() {
   }).join('');
 }
 
+function updateDistrictList() {
+  const el = document.getElementById('district-list');
+  if (!el) return;
+  if (!S.districts.length) {
+    el.innerHTML = '<div style="color:var(--text-2);font-size:12px;padding:12px 0">Loading district data…</div>';
+    return;
+  }
+  const unit   = S.units === 'in' ? 'in' : 'mm';
+  const factor = S.units === 'in' ? 1 / 25.4 : 1;
+  const sorted = [...S.districts].sort((a, b) => b.rain_24h - a.rain_24h);
+  el.innerHTML = sorted.map(d => {
+    const cls = d.rain_24h > 115 ? 'severe' : d.rain_24h > 65 ? 'heavy' : '';
+    const v1h  = (d.rain_1h      * factor).toFixed(1);
+    const v24h = (d.rain_24h     * factor).toFixed(1);
+    const vf   = (d.forecast_24h * factor).toFixed(1);
+    return `<div class="district-row ${cls}">
+      <span class="dname">${d.name}</span>
+      <span class="dval">${v1h}</span>
+      <span class="dval">${v24h}</span>
+      <span class="dfore">${vf}</span>
+    </div>`;
+  }).join('');
+}
+
 // ── API polling ───────────────────────────────────────────────────────────────
 
 async function fetchJSON(path) {
@@ -793,6 +819,16 @@ async function pollRain() {
     updateStatTiles();
   } catch (e) { console.warn('rain poll:', e); }
   setTimeout(pollRain, 5 * 60 * 1000);
+}
+
+async function pollDistricts() {
+  try {
+    const data = await fetchJSON('/api/districts');
+    if (data.error) return;
+    S.districts = data.districts || [];
+    updateDistrictList();
+  } catch (e) { console.warn('districts poll:', e); }
+  setTimeout(pollDistricts, 30 * 60 * 1000);
 }
 
 async function pollForecast() {
@@ -857,6 +893,7 @@ function setupControls() {
     S.units = S.units === 'mm' ? 'in' : 'mm';
     document.getElementById('btn-units').textContent = S.units;
     updateStatTiles();
+    updateDistrictList();
     savePrefs();
   });
 
@@ -1008,6 +1045,7 @@ function init() {
   // Start data polling
   pollRain();
   pollForecast();
+  pollDistricts();
   pollGauges();
   pollRivers();
   pollRainViewer();
